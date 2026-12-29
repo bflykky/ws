@@ -438,6 +438,74 @@ describe('createWebSocketStream', () => {
       });
     });
 
+    it('is destroyed if ended after the socket is destroyed', (done) => {
+      const wss = new WebSocket.Server({ port: 0 }, () => {
+        const events = [];
+        const ws = new WebSocket(`ws://localhost:${wss.address().port}`);
+        const duplex = createWebSocketStream(ws);
+
+        duplex.on('end', () => {
+          events.push('end');
+        });
+
+        duplex.on('finish', () => {
+          events.push('finish');
+        });
+
+        duplex.on('close', () => {
+          assert.deepStrictEqual(events, ['end', 'finish']);
+          wss.close(done);
+        });
+
+        ws.on('open', () => {
+          ws.terminate();
+        });
+
+        ws.on('close', (code) => {
+          assert.strictEqual(code, 1006);
+          assert.ok(!ws._socket._writableState.finished);
+
+          duplex.end();
+        });
+
+        duplex.resume();
+      });
+    });
+
+    it('is destroyed if the socket is destroyed before it finishes', (done) => {
+      const wss = new WebSocket.Server({ port: 0 }, () => {
+        const events = [];
+        const ws = new WebSocket(`ws://localhost:${wss.address().port}`);
+        const duplex = createWebSocketStream(ws);
+
+        duplex.on('end', () => {
+          events.push('end');
+        });
+
+        duplex.on('finish', () => {
+          events.push('finish');
+        });
+
+        duplex.on('close', () => {
+          assert.deepStrictEqual(events, ['end', 'finish']);
+          wss.close(done);
+        });
+
+        ws.on('open', () => {
+          duplex.end(() => {
+            assert.ok(!ws._socket._writableState.finished);
+          });
+
+          process.nextTick(() => {
+            assert.strictEqual(ws.readyState, WebSocket.CLOSING);
+            ws.terminate();
+          });
+        });
+
+        duplex.resume();
+      });
+    });
+
     it('handles backpressure (1/3)', (done) => {
       const wss = new WebSocket.Server({ port: 0 }, () => {
         // eslint-disable-next-line no-unused-vars
